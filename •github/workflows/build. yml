@@ -1,0 +1,55 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # 署名キーがなければ自動で作り、リポジトリに保存します(初回のみ)
+      - name: Create signing key
+        run: |
+          if [ ! -f keystore/crittersw.jks ]; then
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/crittersw.jks -storepass crittersw123 -keypass crittersw123 -alias crittersw -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=CrittersWidget, O=Fan, C=JP"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add keystore/crittersw.jks
+            git commit -m "Add signing key"
+            git push origin HEAD:main || true
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build release APK
+        run: gradle --no-daemon assembleRelease
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk CrittersWidget.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrittersWidget-apk
+          path: CrittersWidget.apk
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: CrittersWidget.apk
